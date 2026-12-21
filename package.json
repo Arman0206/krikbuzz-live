@@ -1,0 +1,3 @@
+{"name":"krikbuzz-live","type":"module","engines":{"node":">=20"},
+"scripts":{"start":"node src/server.js","test":"node --test","smoke":"node scripts/smoke.js"},
+"dependencies":{"bcryptjs":"^3.0.2","express":"^5.1.0","jsonwebtoken":"^9.0.2","pg":"^8.16.0","ws":"^8.18.0"}}

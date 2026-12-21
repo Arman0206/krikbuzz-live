@@ -1,0 +1,65 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Krikbuzz Live</title>
+<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:600px;margin:auto;padding:12px}section{border:1px solid #8886;border-radius:10px;padding:10px;margin:10px 0}ul{max-height:220px;overflow:auto;padding-left:18px}input,select,button{font:inherit;padding:8px;margin:3px 0}#score{font-size:2rem;font-weight:700}</style>
+<h1>Krikbuzz Live</h1><p id="status" role="status">Loading…</p>
+<section><div id="score" aria-live="polite">–</div><div id="meta"></div></section>
+<section><h2>Ball by ball</h2><ul id="feed"><li>No balls yet</li></ul></section>
+<section id="login"><h2>Join</h2><form id="authf"><input name="name" placeholder="Name (sign up)" aria-label="Name"><input name="email" type="email" placeholder="Email" aria-label="Email" required><input name="password" type="password" placeholder="Password (8+)" aria-label="Password" required><button name="mode" value="login">Log in</button><button name="mode" value="signup">Sign up</button></form></section>
+<section><h2>Predict next over</h2><form id="predf"><select name="bucket" aria-label="Runs bucket"><option>0-5</option><option>6-10</option><option>11+</option></select><button>Predict</button></form><ol id="board"><li>No predictions yet</li></ol></section>
+<section><h2>Fan chat</h2><ul id="chat"><li>No messages yet</li></ul><form id="chatf"><input name="text" aria-label="Message" maxlength="300" required><button>Send</button></form></section>
+<section><h2>Ask the match</h2><form id="askf"><input name="question" aria-label="Question" placeholder="Who is the top scorer?" required><button>Ask</button></form><p id="answer" aria-live="polite"></p></section>
+<script>
+const $ = id => document.getElementById(id), base = '/api/matches/demo';
+let token = sessionStorage.token, last = 0, match;
+const li = (list, text) => { if (!list.dataset.used) { list.textContent = ''; list.dataset.used = 1; }
+  const el = document.createElement('li'); el.textContent = text; return el; };
+async function api(url, body) {
+  const res = await fetch(url, body ? { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(body) } : {});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+async function refresh() {
+  match = (await api('/api/matches')).matches[0];
+  const s = match.score;
+  $('score').textContent = `${s.runs}/${s.wickets} (${s.overs})`;
+  $('meta').textContent = `${match.name} · innings ${match.innings} · RR ${s.runRate}`;
+}
+async function board() {
+  const rows = (await api(base + '/leaderboard')).leaderboard;
+  if (rows.length) $('board').replaceChildren(...rows.map(r => { const el = document.createElement('li'); el.textContent = `${r.name}: ${r.points}`; return el; }));
+}
+function connect() {
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?matchId=demo&since=${last}`);
+  ws.onopen = () => $('status').textContent = 'Live';
+  ws.onclose = () => { $('status').textContent = 'Reconnecting…'; setTimeout(connect, 1000); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'ball' && m.seq > last) {
+      last = m.seq;
+      const el = li($('feed'), `${m.innings}: over ${m.over_no}, ${m.wicket ? 'WICKET' : m.runs + (m.extra ? ' wide' : ' run(s)')} ${m.commentary || ''}`);
+      el.id = 'b' + m.seq; $('feed').prepend(el);
+      while ($('feed').children.length > 30) $('feed').lastChild.remove();
+      refresh().catch(() => {});
+    }
+    if (m.type === 'commentary') { const el = $('b' + m.seq); if (el) el.textContent += ' ' + m.text; }
+    if (m.type === 'chat') $('chat').append(li($('chat'), `${m.name}: ${m.text}`));
+    if (m.type === 'leaderboard') board();
+  };
+}
+const on = (id, fn) => $(id).onsubmit = async e => {
+  e.preventDefault();
+  try { await fn(Object.fromEntries(new FormData(e.target, e.submitter)), e.target); } catch (err) { $('status').textContent = err.message; }
+};
+on('authf', async d => { token = (await api('/api/auth/' + d.mode, d)).token; sessionStorage.token = token; $('login').hidden = true; });
+on('predf', async d => { await refresh(); await api(base + '/predictions', { innings: match.innings, over: match.over + 1, bucket: d.bucket }); $('status').textContent = `Saved for over ${match.over + 1}`; });
+on('chatf', async (d, f) => { await api(base + '/chat', d); f.reset(); });
+on('askf', async d => { $('answer').textContent = 'Thinking…'; $('answer').textContent = (await api(base + '/ask', d)).answer; });
+$('login').hidden = !!token;
+(async () => {
+  try {
+    await refresh(); await board();
+    for (const m of (await api(base + '/chat')).messages) $('chat').append(li($('chat'), `${m.name}: ${m.text}`));
+    last = Math.max(0, match.lastSeq - 20); connect();
+  } catch { $('status').textContent = 'Could not load. Refresh to retry.'; }
+})();
+</script></html>
