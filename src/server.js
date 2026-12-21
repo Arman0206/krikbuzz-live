@@ -57,7 +57,9 @@ const bowl = () => queued(async () => {
   broadcast('demo', { type: 'ball', ...b, score: R.scorecard(all) });
   if (R.legalIn(all, b.over_no) === 6 || R.inningsOver(all)) await settle(b, all);
   // Not awaited: commentary never delays the live feed.
-  AI.commentary(b).then(async text => {
+  // Gemini has a daily free quota, so it is only used while someone is watching.
+  const watched = [...wss.clients].some(ws => ws.matchId === 'demo');
+  (watched ? AI.commentary(b) : Promise.resolve(AI.template(b))).then(async text => {
     await q("update balls set commentary=$1 where match_id='demo' and seq=$2", [text, seq]);
     broadcast('demo', { type: 'commentary', seq, text });
   }).catch(console.error);

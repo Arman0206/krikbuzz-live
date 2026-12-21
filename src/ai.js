@@ -6,8 +6,10 @@ async function llm(prompt) {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST', signal: AbortSignal.timeout(4000), headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
-    return (await res.json()).candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
-  } catch { return null; }
+    const data = await res.json();
+    if (!res.ok) console.error('Gemini', res.status, data.error?.message?.slice(0, 80));
+    return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
+  } catch (e) { console.error('Gemini failed', e.message); return null; }
 }
 export const template = b => `${b.bowler} to ${b.batter}: ${b.wicket ? 'OUT!' : b.extra ? 'wide ball.' : b.runs ? `${b.runs} run(s).` : 'no run.'}`;
 export async function commentary(b) {
