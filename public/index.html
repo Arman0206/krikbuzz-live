@@ -151,8 +151,8 @@ function addChat(m) {
 }
 const on = (id, fn) => $(id).onsubmit = async e => {
   e.preventDefault(); say();
-  const btn = e.submitter; if (btn) btn.disabled = true;
-  try { await fn(Object.fromEntries(new FormData(e.target, btn)), e.target); }
+  const btn = e.submitter, data = Object.fromEntries(new FormData(e.target, btn)); if (btn) btn.disabled = true;
+  try { await fn(data, e.target); }
   catch (err) { if (!token) showTab(TABS.find(t => !$('p-' + t).hidden)); say(err.message); }
   finally { if (btn) btn.disabled = false; }
 };
