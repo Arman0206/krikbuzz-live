@@ -24,7 +24,10 @@ const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
 function broadcast(matchId, msg) {
   for (const ws of wss.clients) if (ws.matchId === matchId) ws.queue ? ws.queue.push(msg) : send(ws, msg);
 }
-const ballsSince = (id, since) => q('select * from balls where match_id=$1 and seq>$2 order by seq', [id, since]);
+// Replay is capped to the newest REPLAY_MAX balls after `since`, so a client asking from seq 0 cannot pull the whole table.
+const REPLAY_MAX = Number(process.env.REPLAY_MAX) || 1000;
+const KEEP_BALLS = Number(process.env.KEEP_BALLS) || 20000;
+const ballsSince = (id, since) => q('select * from balls where match_id=$1 and seq > greatest($2::int, (select coalesce(max(seq),0) from balls where match_id=$1) - $3::int) order by seq', [id, since, REPLAY_MAX]);
 const inningsBalls = id => q('select * from balls where match_id=$1 and innings=(select max(innings) from balls where match_id=$1) order by seq', [id]);
 // Replay first while buffering live messages, so order is kept and nothing is missed.
 wss.on('connection', async (ws, req) => {
@@ -54,6 +57,8 @@ const bowl = () => queued(async () => {
   const cols = Object.keys(b);
   await q(`insert into balls(${cols}) values(${cols.map((_, i) => '$' + (i + 1))})`, Object.values(b));
   const all = [...balls, b];
+  // The demo match never ends, so drop old balls now and then to keep the database small.
+  if (seq % 200 === 0) q('delete from balls where match_id=$1 and seq <= $2', ['demo', seq - KEEP_BALLS]).catch(console.error);
   broadcast('demo', { type: 'ball', ...b, score: R.scorecard(all) });
   if (R.legalIn(all, b.over_no) === 6 || R.inningsOver(all)) await settle(b, all);
   // Not awaited: commentary never delays the live feed.
@@ -109,6 +114,7 @@ app.post('/api/matches/:id/predictions', auth(), async (req, res) => {
 });
 app.get('/api/matches/:id/leaderboard', async (req, res) => res.json({ leaderboard: await q('select u.name, coalesce(sum(p.points),0)::int as points from predictions p join users u on u.id=p.user_id where match_id=$1 group by u.id order by points desc, u.name limit 20', [req.params.id]) }));
 const recent = new Map();
+setInterval(() => { for (const [id, times] of recent) if (!times.some(t => Date.now() - t < 10_000)) recent.delete(id); }, 60_000).unref();
 app.get('/api/matches/:id/chat', async (req, res) => res.json({ messages: (await q('select c.id, u.name, c.text from chat c join users u on u.id=c.user_id where match_id=$1 order by c.id desc limit 30', [req.params.id])).reverse() }));
 app.post('/api/matches/:id/chat', auth(), async (req, res) => {
   const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
@@ -125,4 +131,11 @@ app.post('/api/matches/:id/chat', auth(), async (req, res) => {
 app.post('/api/matches/:id/ask', auth(), async (req, res) => res.json({ answer: answer(await AI.intentOf(String(req.body?.question || '').slice(0, 200)), await inningsBalls(req.params.id)) }));
 app.post('/api/matches/:id/simulate', auth('admin'), async (req, res) => req.params.id === 'demo' ? res.json({ ball: await bowl() }) : fail(res, 400, 'Only demo is simulated'));
 server.listen(PORT, () => console.log(`http://localhost:${PORT}`));
-setInterval(() => bowl().catch(console.error), 2500);
+// Fixed-rate loop: waits only the time left in each 2.5 s slot, so slow database calls never pile up bowls.
+(async function simulate() {
+  for (;;) {
+    const started = Date.now();
+    await bowl().catch(console.error);
+    await new Promise(r => setTimeout(r, Math.max(0, 2500 - (Date.now() - started))));
+  }
+})();

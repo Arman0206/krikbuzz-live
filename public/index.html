@@ -105,8 +105,8 @@ async function api(url, body) {
   if (!res.ok) { if (res.status === 401) { token = null; sessionStorage.removeItem('token'); } throw new Error(data.error || 'Something went wrong'); }
   return data;
 }
-async function refresh() {
-  match = (await api('/api/matches')).matches[0];
+async function refresh() { match = (await api('/api/matches')).matches[0]; draw(); }
+function draw() {
   const s = match.score;
   $('score').textContent = `${s.runs}/${s.wickets}`;
   $('meta').textContent = `${s.overs} overs · RR ${s.runRate} · innings ${match.innings}`;
@@ -123,6 +123,7 @@ function ballRow(m) {
   li.append(el('span', m.commentary || '', 'c'));
   return li;
 }
+let refetch;
 function connect() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?matchId=demo&since=${last}`);
   ws.onopen = () => { $('status').textContent = 'Live'; $('status').className = 'on'; };
@@ -134,7 +135,9 @@ function connect() {
       if (!feed.dataset.used) { feed.textContent = ''; feed.dataset.used = 1; }
       feed.prepend(ballRow(m));
       while (feed.children.length > 40) feed.lastChild.remove();
-      refresh().catch(() => {});
+      // Live balls carry the scorecard, so the board updates with no extra request. Replayed balls do not, so refetch once.
+      if (m.score && match) { match = { ...match, score: m.score, innings: m.innings, over: m.over_no, lastSeq: m.seq }; draw(); }
+      else { clearTimeout(refetch); refetch = setTimeout(() => refresh().catch(() => {}), 200); }
     }
     if (m.type === 'commentary') { const c = document.querySelector(`#b${m.seq} .c`); if (c) c.textContent = m.text; }
     if (m.type === 'chat') addChat(m);

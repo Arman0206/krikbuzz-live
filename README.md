@@ -1,9 +1,63 @@
 # Krikbuzz Live
-## Setup
-`npm install`, copy `.env.example` to `.env`, then `node --env-file=.env src/server.js`.
-`npm test` runs unit tests; `npm run smoke -- <url>` checks a running server.
-## Test logins
-TODO: add the fan and admin test accounts for the live link.
-## Feature status
-M1-M6 built. M7 basic. G1, G2 and bonus not built.
 
+A live cricket match centre. An always-on demo match (`demo`) bowls a ball every 2.5 seconds, and fans see the score, ball-by-ball commentary, predictions, chat and "Ask the match" update in real time.
+
+**Live:** https://krikbuzz-live-pwm7.onrender.com
+**Stack:** Node.js 20+, Express 5, `ws`, PostgreSQL (Supabase), vanilla JS front end, Gemini and Groq for AI.
+
+## Test logins
+| Role | Email | Password |
+|---|---|---|
+| Fan | TODO: fan email | TODO |
+| Admin | TODO: admin email | TODO |
+
+Anyone can also sign up as a fan from the Join box. Admin accounts cannot be created through sign-up.
+
+## Setup
+```bash
+npm install
+cp .env.example .env      # then fill it in
+node --env-file=.env src/server.js
+```
+Tables are created on start. Open http://localhost:3000.
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string |
+| `JWT_SECRET` | Signs login tokens |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Creates the admin account on start |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Primary LLM (optional) |
+| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_MODEL_2` | Backup LLMs (optional) |
+| `REPLAY_MAX`, `KEEP_BALLS` | Replay window (default 1000 balls) and how many demo balls to keep (default 20000) |
+
+Without any LLM keys the app still works, using plain template commentary and keyword matching.
+
+## Tests
+```bash
+npm test                                   # unit tests
+npm run smoke -- <url>                     # contract checks and 50 WebSocket clients
+npm run e2e -- <url>                       # reconnect replay, roles, predictions
+```
+
+## Feature status
+| Item | Status |
+|---|---|
+| M1 Auth and roles | Done: bcrypt, JWT, `fan` and `admin` enforced on the server |
+| M2 Live feed | Done: every ball stored with a sequence number; scorecard counts legal balls only |
+| M3 Realtime | Done: WebSocket fan-out; reconnect replays missed balls in order. Replay is capped at the newest 1000 balls. Not load-tested beyond 50 clients |
+| M4 Predictions | Done: one per over, locked when the over starts, 10/3 points, leaderboard |
+| M5 Fan chat | Done: realtime, 5 messages per 10 seconds, moderation returns 422 |
+| M6 AI | Done: commentary for every ball and grounded "Ask the match" |
+| M7 Product quality | Basic: responsive tabs, loading and error states, keyboard support. No screen-reader audit yet |
+| G1 Redis, 2 instances | Not built |
+| G2 Innings summary | Not built |
+| Bonus | None |
+
+## AI usage log
+| Area | How AI was used |
+|---|---|
+| Initial server, simulator, UI, tests and docs | Generated with Claude |
+| Provider fallback, commentary guard, e2e tests, UI rewrite | Written with Claude's help |
+| Database, hosting, configuration, running and checking everything | Done by me |
+
+AI inside the app: Gemini or Groq words the commentary, chooses the type of a question and checks chat messages. They never produce statistics: all numbers come from the database.
