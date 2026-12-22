@@ -39,12 +39,20 @@ async function llm(prompt) {
   return null;
 }
 export const template = b => `${b.bowler} to ${b.batter}: ${b.wicket ? 'OUT!' : b.extra ? 'wide ball.' : b.runs ? `${b.runs} run(s).` : 'no run.'}`;
+const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+// Rejects commentary that states anything the ball data does not support.
+export function grounded(text, b) {
+  const allowed = new Set(JSON.stringify(b).match(/\d+/g) || []);
+  if (!text || !(text.match(/\d+/g) || []).every(n => allowed.has(n))) return false;
+  if (!b.wicket && /\b(out|dismissed|caught|lbw|stumped|run-out)\b/i.test(text)) return false;
+  if (b.runs < 4 && /\b(boundary|boundaries|fours?|sixes|six)\b/i.test(text)) return false;
+  for (const [w, n] of Object.entries(WORDS)) if (new RegExp(`\\b${w}\\b`, 'i').test(text) && n !== b.runs) return false;
+  return true;
+}
 export async function commentary(b) {
   const data = { batter: b.batter, bowler: b.bowler, runs: b.runs, wicket: b.wicket, extra: b.extra };
-  const text = await llm(`Write one short line of cricket commentary using only this data. No scores or totals: ${JSON.stringify(data)}`);
-  const allowed = JSON.stringify(data).match(/\d+/g) || [];
-  const safe = text && (text.match(/\d+/g) || []).every(n => allowed.includes(n));
-  return safe ? text.split('\n')[0].slice(0, 200) : template(b);
+  const text = await llm(`Write one short line of cricket commentary using only this data. Say OUT only if wicket is true. Never mention a different number of runs, and never mention totals: ${JSON.stringify(data)}`);
+  return grounded(text, data) ? text.split('\n')[0].slice(0, 200) : template(b);
 }
 const BAD = /\b(idiot|stupid|moron|bastard|fuck\w*|shit\w*|chutiya|madarchod|bhenchod)\b/i;
 export async function isAbusive(text) {
