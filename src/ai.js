@@ -1,13 +1,17 @@
 // The LLM never produces statistics: it words commentary, picks a question type and moderates.
+let pausedUntil = 0; // after a 429, skip Gemini for 10 minutes
 async function llm(prompt) {
   const { GEMINI_API_KEY: key, GEMINI_MODEL: model } = process.env;
-  if (!key || !model) return null;
+  if (!key || !model || Date.now() < pausedUntil) return null;
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST', signal: AbortSignal.timeout(4000), headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
     const data = await res.json();
-    if (!res.ok) console.error('Gemini', res.status, data.error?.message?.slice(0, 80));
+    if (!res.ok) {
+      console.error('Gemini', res.status, data.error?.message?.slice(0, 80));
+      if (res.status === 429) pausedUntil = Date.now() + 10 * 60_000;
+    }
     return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
   } catch (e) { console.error('Gemini failed', e.message); return null; }
 }
