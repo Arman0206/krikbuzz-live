@@ -1,34 +1,39 @@
 // The LLM never produces statistics: it words commentary, picks a question type and moderates.
-// Providers are tried in order. A rate-limited one is skipped for 10 minutes.
-const paused = { gemini: 0, groq: 0 };
+// Providers are tried in order. A rate-limited one is skipped until its retry time (default 60s).
+const paused = {};
 const fetchJson = async (url, opts) => {
-  const res = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(4000), ...opts });
+  const res = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(5000), ...opts });
   return { res, data: await res.json().catch(() => ({})) };
 };
-const PROVIDERS = [
-  { name: 'gemini', ready: e => e.GEMINI_API_KEY && e.GEMINI_MODEL,
-    async call(prompt, e) {
-      const { res, data } = await fetchJson(`https://generativelanguage.googleapis.com/v1beta/models/${e.GEMINI_MODEL}:generateContent`, {
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': e.GEMINI_API_KEY },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
-      return { res, data, text: data.candidates?.[0]?.content?.parts?.[0]?.text };
-    } },
-  { name: 'groq', ready: e => e.GROQ_API_KEY && e.GROQ_MODEL,
-    async call(prompt, e) {
-      const { res, data } = await fetchJson('https://api.groq.com/openai/v1/chat/completions', {
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${e.GROQ_API_KEY}` },
-        body: JSON.stringify({ model: e.GROQ_MODEL, messages: [{ role: 'user', content: prompt }], max_tokens: 400 }) });
-      return { res, data, text: data.choices?.[0]?.message?.content };
-    } },
-];
+const groq = model => ({ name: `groq:${model}`,
+  async call(prompt, e) {
+    const body = { model, messages: [{ role: 'user', content: prompt }], max_tokens: 200 };
+    if (model.includes('gpt-oss')) body.reasoning_effort = 'low'; // fewer hidden tokens per call
+    const { res, data } = await fetchJson('https://api.groq.com/openai/v1/chat/completions', {
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${e.GROQ_API_KEY}` }, body: JSON.stringify(body) });
+    return { res, data, text: data.choices?.[0]?.message?.content };
+  } });
+const gemini = { name: 'gemini',
+  async call(prompt, e) {
+    const { res, data } = await fetchJson(`https://generativelanguage.googleapis.com/v1beta/models/${e.GEMINI_MODEL}:generateContent`, {
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': e.GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
+    return { res, data, text: data.candidates?.[0]?.content?.parts?.[0]?.text };
+  } };
+function providers(e) {
+  const list = [];
+  if (e.GEMINI_API_KEY && e.GEMINI_MODEL) list.push(gemini);
+  if (e.GROQ_API_KEY) for (const m of [e.GROQ_MODEL, e.GROQ_MODEL_2]) if (m) list.push(groq(m));
+  return list;
+}
 async function llm(prompt) {
-  for (const p of PROVIDERS) {
-    if (!p.ready(process.env) || Date.now() < paused[p.name]) continue;
+  for (const p of providers(process.env)) {
+    if (Date.now() < (paused[p.name] || 0)) continue;
     try {
       const { res, data, text } = await p.call(prompt, process.env);
       if (res.ok && text?.trim()) return text.trim();
-      console.error(p.name, res.status, String(data.error?.message || '').slice(0, 80));
-      if (res.status === 429) paused[p.name] = Date.now() + 10 * 60_000;
+      console.error(p.name, res.status, String(data.error?.message || '').slice(0, 60));
+      if (res.status === 429) paused[p.name] = Date.now() + Math.min(600, Number(res.headers.get('retry-after')) || 60) * 1000;
     } catch (err) { console.error(p.name, 'failed', err.message); }
   }
   return null;
