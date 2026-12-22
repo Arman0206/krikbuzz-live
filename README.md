@@ -54,4 +54,6 @@ npm run e2e -- <url>                       # reconnect replay, roles, prediction
 | Bonus | None |
 
 ## AI usage log
-AI inside the app: Gemini or Groq words the commentary, chooses the type of a question and checks chat messages. They never produce statistics: all numbers come from the database.
+- Claude generated the initial code and docs, and helped with later changes (AI fallback, UI, tests).
+- I set up the database and hosting, deployed, tested and reviewed the code.
+AI inside the app: Gemini or Groq words commentary, picks the question type and checks chat messages. They never produce statistics: all numbers come from the database.
