@@ -153,7 +153,7 @@ const on = (id, fn) => $(id).onsubmit = async e => {
   e.preventDefault(); say();
   const btn = e.submitter; if (btn) btn.disabled = true;
   try { await fn(Object.fromEntries(new FormData(e.target, btn)), e.target); }
-  catch (err) { say(err.message); if (!token) showTab(TABS.find(t => !$('p-' + t).hidden)); }
+  catch (err) { if (!token) showTab(TABS.find(t => !$('p-' + t).hidden)); say(err.message); }
   finally { if (btn) btn.disabled = false; }
 };
 on('authf', async d => { token = (await api('/api/auth/' + d.mode, d)).token; sessionStorage.setItem('token', token); $('login').hidden = true; say('Welcome! You are logged in.'); });
