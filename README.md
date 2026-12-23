@@ -40,12 +40,23 @@ npm run e2e -- <url>                       # reconnect replay, roles, prediction
 ```
 Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the shell to include the admin check in `e2e`.
 
+## Load test
+`npm run load -- <url> [fans] [seconds]` connects many WebSocket fans and measures, for every ball, how much later each fan received it than the first fan did (fan-out spread).
+
+Run from a laptop against the live free-tier Render instance, 30 seconds each:
+
+| Fans | Balls timed | Fans with every ball, in order | Deliveries over 1 s | p50 | p95 | max |
+|---|---|---|---|---|---|---|
+| 200 | 12 | 200 / 200 | 0 of 2,400 | 16 ms | 30 ms | 63 ms |
+| 500 | 12 | 500 / 500 | 0 of 6,000 | 27 ms | 79 ms | 698 ms |
+
+This measures the spread between fans, not full server-to-fan latency. It is a small test, so it says nothing about 100,000 fans.
 ## Feature status
 | Item | Status |
 |---|---|
 | M1 Auth and roles | Done: bcrypt, JWT, `fan` and `admin` enforced on the server |
 | M2 Live feed | Done: every ball stored with a sequence number; scorecard counts legal balls only |
-| M3 Realtime | Done: WebSocket fan-out; reconnect replays missed balls in order. Replay is capped at the newest 1000 balls. Not load-tested beyond 50 clients |
+| M3 Realtime | Done: WebSocket fan-out; reconnect replays missed balls in order. Replay is capped at the newest 1000 balls. Load-tested with 500 fans, see Load test |
 | M4 Predictions | Done: one per over, locked when the over starts, 10/3 points, leaderboard |
 | M5 Fan chat | Done: realtime, 5 messages per 10 seconds, moderation returns 422 |
 | M6 AI | Done: commentary on every ball while fans are connected, using Gemini or Groq. When providers are rate-limited, or nobody is watching, a template line is used. "Ask the match" is answered from stored data |
