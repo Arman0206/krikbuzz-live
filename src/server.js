@@ -17,6 +17,7 @@ await db.query(fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8')
 if (ADMIN_EMAIL && ADMIN_PASSWORD)
   await q(`insert into users(email,name,hash,role) values($1,'Admin',$2,'admin') on conflict do nothing`, [ADMIN_EMAIL.toLowerCase(), await bcrypt.hash(ADMIN_PASSWORD, 10)]);
 const app = express();
+app.set('trust proxy', 1); // behind Render's proxy, so req.ip is the real client
 app.use(express.json({ limit: '10kb' }), express.static('public'));
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
@@ -77,6 +78,15 @@ async function settle(b, balls) {
   broadcast(b.match_id, { type: 'leaderboard' });
 }
 const fail = (res, code, error) => res.status(code).json({ error });
+// Login and signup are slow (bcrypt) and guessable: 20 attempts per 10 minutes per IP.
+const authHits = new Map();
+const authLimit = (req, res, next) => {
+  const now = Date.now(), hits = (authHits.get(req.ip) || []).filter(t => now - t < 600_000);
+  if (hits.length >= 20) return fail(res, 429, 'Too many attempts. Try again in a few minutes.');
+  authHits.set(req.ip, [...hits, now]);
+  next();
+};
+setInterval(() => { for (const [ip, hits] of authHits) if (!hits.some(t => Date.now() - t < 600_000)) authHits.delete(ip); }, 60_000).unref();
 const auth = role => (req, res, next) => {
   try { req.user = jwt.verify(req.headers.authorization?.split(' ')[1], JWT_SECRET, { algorithms: ['HS256'] }); }
   catch { return fail(res, 401, 'Log in first'); }
@@ -84,13 +94,13 @@ const auth = role => (req, res, next) => {
 };
 const session = ({ id, email, name, role }) => ({ token: jwt.sign({ id, name, role }, JWT_SECRET, { expiresIn: '7d' }), user: { id, email, name, role } });
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
-app.post('/api/auth/signup', async (req, res) => {
+app.post('/api/auth/signup', authLimit, async (req, res) => {
   const { email, password, name } = req.body || {};
   if (![email, password, name].every(v => typeof v === 'string') || !email.includes('@') || password.length < 8 || !name.trim()) return fail(res, 400, 'Name, valid email and 8+ character password required');
   const [u] = await q('insert into users(email,name,hash) values($1,$2,$3) on conflict do nothing returning *', [email.toLowerCase(), name.trim().slice(0, 40), await bcrypt.hash(password, 10)]);
   return u ? res.status(201).json(session(u)) : fail(res, 409, 'Email already registered');
 });
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', authLimit, async (req, res) => {
   const { email, password } = req.body || {};
   const [u] = await q('select * from users where email=$1', [String(email).toLowerCase()]);
   if (!u || !(await bcrypt.compare(String(password), u.hash))) return fail(res, 401, 'Wrong email or password');
