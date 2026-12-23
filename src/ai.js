@@ -43,7 +43,7 @@ const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
 // Rejects commentary that states anything the ball data does not support.
 export function grounded(text, b) {
   const allowed = new Set(JSON.stringify(b).match(/\d+/g) || []);
-  if (!text || !(text.match(/\d+/g) || []).every(n => allowed.has(n))) return false;
+  if (!text || text.trim().length < 15 || !(text.match(/\d+/g) || []).every(n => allowed.has(n))) return false;
   if (!b.wicket && /\b(out|dismissed|caught|lbw|stumped|run-out)\b/i.test(text)) return false;
   if (b.runs < 4 && /\b(boundary|boundaries|fours?|sixes|six)\b/i.test(text)) return false;
   for (const [w, n] of Object.entries(WORDS)) if (new RegExp(`\\b${w}\\b`, 'i').test(text) && n !== b.runs) return false;

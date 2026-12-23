@@ -14,4 +14,5 @@ test('commentary guard rejects invented events and numbers', () => {
   assert.equal(grounded('Batter 1 scores 3 off Bowler 1.', ball), false);
   assert.equal(grounded('Batter 1 defends the ball from Bowler 1.', ball), true);
   assert.equal(grounded('Bowler 1 strikes!', { ...ball, wicket: true }), true);
+  assert.equal(grounded('Bowler 1', ball), false); // too short to be a real line
 });
