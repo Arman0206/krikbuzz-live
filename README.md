@@ -63,7 +63,12 @@ This measures the spread between fans, not full server-to-fan latency. It is a s
 | M7 Product quality | Basic: responsive tabs, loading and error states, keyboard support. No screen-reader audit yet |
 | G1 Redis, 2 instances | Not built |
 | G2 Innings summary | Not built |
-| Bonus | None |
+| Bonus | Voice "Ask the match" using the browser's speech recognition. The mic button appears only where it is supported |
+
+## Ask the match
+It answers: score, run rate, top scorer, most wickets, fours, sixes, wides, wickets fallen, current bowler and the last over. Other questions are refused. Limit: 10 per minute per user.
+
+Player names are invented. Strike changes on odd runs and at the end of each over.
 
 ## AI usage log
 - Claude generated the initial code and docs, and helped with later changes (AI fallback, UI, tests).

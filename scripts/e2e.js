@@ -1,5 +1,6 @@
 // Usage: npm run e2e -- <url>   (optional: ADMIN_EMAIL and ADMIN_PASSWORD env vars for the admin check)
 import WebSocket from 'ws';
+import { pointsFor } from '../src/rules.js';
 const base = process.argv[2] || 'http://localhost:3000';
 const call = (path, body, token) => fetch(base + path, { method: body ? 'POST' : 'GET',
   headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
@@ -25,7 +26,7 @@ ok('REST replay matches the WebSocket replay', balls.length >= second.length && 
 
 // 2. Auth and roles
 const email = `e2e${Date.now()}@x.com`;
-const { token } = await (await call('/api/auth/signup', { email, password: 'password123', name: 'E2E' })).json();
+const { token } = await (await call('/api/auth/signup', { email, password: 'password123', name: `E2E${Date.now() % 1e8}` })).json();
 ok('duplicate email is rejected', (await call('/api/auth/signup', { email, password: 'password123', name: 'E2E' })).status === 409);
 ok('wrong password is rejected', (await call('/api/auth/login', { email, password: 'wrongpass1' })).status === 401);
 ok('no token means 401', (await call('/api/matches/demo/chat', { text: 'hi' })).status === 401);
@@ -46,3 +47,19 @@ if (first1.status === 201) {
 } else ok('prediction for the next over is accepted (an over just started, rerun)', false);
 ok('prediction for an over already started is locked', (await call('/api/matches/demo/predictions', { ...body, over: Math.max(1, m.over) }, token)).status === 409);
 ok('invalid bucket is rejected', (await call('/api/matches/demo/predictions', { ...body, bucket: '99' }, token)).status === 400);
+
+// 4. Scoring: wait for the predicted over to finish, then check the points (takes up to a minute)
+if (first1.status === 201) {
+  const me = (await (await call('/api/auth/login', { email, password: 'password123' })).json()).user.name;
+  let over = [];
+  for (let i = 0; i < 40 && over.filter(b => b.legal).length < 6; i++) {
+    await sleep(2000);
+    const { balls } = await (await call(`/api/matches/demo/balls?since=${m.lastSeq}`)).json();
+    over = balls.filter(b => b.innings === body.innings && b.over_no === body.over);
+  }
+  await sleep(2000);
+  const runs = over.reduce((s, b) => s + b.runs, 0), expected = pointsFor('6-10', runs);
+  const row = (await (await call('/api/matches/demo/leaderboard')).json()).leaderboard.find(r => r.name === me);
+  if (row) ok(`prediction scored: ${runs} runs gives ${expected} points`, row.points === expected);
+  else console.log('SKIP scoring: not in the top 20 of the leaderboard, or the innings ended first');
+}
