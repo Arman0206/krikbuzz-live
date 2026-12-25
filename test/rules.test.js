@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scorecard, pointsFor, crease } from '../src/rules.js';
 import { answer } from '../src/answer.js';
-import { keywordIntent, grounded, intentOf } from '../src/ai.js';
+import { highlights } from '../src/summary.js';
+import { keywordIntent, grounded, intentOf, faithful } from '../src/ai.js';
 const b = o => ({ runs: 0, legal: true, wicket: false, batter: 'A', bowler: 'B', extra: null, ...o });
 test('wides add runs but no legal ball', () => assert.deepEqual(scorecard([b({ runs: 4 }), b({ runs: 1, legal: false, extra: 'wide' })]), { runs: 5, wickets: 0, overs: '0.1', runRate: 30 }));
 test('prediction points', () => assert.deepEqual([pointsFor('6-10', 7), pointsFor('0-5', 7), pointsFor('11+', 2)], [10, 3, 0]));
@@ -57,4 +58,14 @@ test('player questions are answered from that player\'s balls only', () => {
 test('player questions work in any word order but refuse extra conditions', () => {
   for (const q of ['how many runs Tarun Bhatt did score', 'how many runs did Tarun Bhat score', 'how many runs Tarun Bhatt is scored', 'how much has Bhat scored so far', "what is Tarun Bhat's score?"]) assert.equal(keywordIntent(q), 'player_runs:Tarun Bhat', q);
   for (const q of ['how many runs did Bhat score off Roy', 'how many runs did Bhat score in the last over', 'how many runs did Bhat score in over 3', 'will Bhat score runs', 'how many sixes did Bhat score']) assert.equal(keywordIntent(q), 'unknown', q);
+});
+
+test('innings highlights are computed from the balls', () => {
+  const balls = [b({ runs: 6, batter: 'Rohan Das', over_no: 1 }), b({ wicket: true, bowler: 'Siddharth Roy', over_no: 1 })];
+  assert.deepEqual(highlights(balls, 1), ['Lions finished on 6/1 from 0.2 overs.', 'Top score: Rohan Das with 6 runs.', 'Most wickets: Siddharth Roy with 1.']);
+});
+test('a reworded highlight must keep the facts', () => {
+  const fact = 'Top score: Rohan Das with 46 runs.';
+  assert.equal(faithful(fact, 'Rohan Das led the way with a fine 46!'), true);
+  for (const bad of ['Rohan Das led the way with 64!', 'Dev Malhotra made 46.', 'Rohan Das hit 46 with three sixes.', 'Rohan Das won it with 46.']) assert.equal(faithful(fact, bad), false, bad);
 });

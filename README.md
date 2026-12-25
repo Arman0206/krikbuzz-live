@@ -62,7 +62,7 @@ This measures the spread between fans, not full server-to-fan latency. It is a s
 | M6 AI | Done: commentary on every ball while fans are connected, using Gemini or Groq. When providers are rate-limited, or nobody is watching, a template line is used. "Ask the match" is answered from stored data |
 | M7 Product quality | Basic: responsive tabs, loading and error states, keyboard support. No screen-reader audit yet |
 | G1 Redis, 2 instances | Not built |
-| G2 Innings summary | Not built |
+| G2 Innings summary | Three highlights computed in code when an innings ends; the LLM only rewords them, and a changed number or name is rejected |
 | Bonus | Voice "Ask the match" using the browser's speech recognition. The mic button appears only where it is supported |
 
 ## Ask the match

@@ -53,7 +53,7 @@ ul{list-style:none;margin:0;padding:0} .scroll{max-height:55vh;overflow:auto}
     <button class="btn" name="mode" value="login">Log in</button> <button class="btn" name="mode" value="signup">Sign up</button></form>
 </section>
 
-<section class="panel" id="p-feed" role="tabpanel" aria-labelledby="t-feed"><ul id="feed" class="scroll"><li class="sub">Loading balls…</li></ul></section>
+<section class="panel" id="p-feed" role="tabpanel" aria-labelledby="t-feed"><div id="summary" aria-live="polite" hidden></div><ul id="feed" class="scroll"><li class="sub">Loading balls…</li></ul></section>
 
 <section class="panel" id="p-predict" role="tabpanel" aria-labelledby="t-predict" hidden>
   <b id="predTitle">Predict the next over</b>
@@ -124,9 +124,18 @@ function ballRow(m) {
   return li;
 }
 let refetch;
+// Summary of the last finished innings, shown above the feed.
+function showSummary(s) {
+  if (!s) return;
+  const list = el('ul', '');
+  list.append(...s.highlights.map(h => el('li', h)));
+  $('summary').replaceChildren(el('b', `Innings ${s.innings} summary`), list);
+  $('summary').hidden = false;
+}
+const loadSummary = () => api(base + '/summary').then(d => showSummary(d.summary)).catch(() => {});
 function connect() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?matchId=demo&since=${last}`);
-  ws.onopen = () => { $('status').textContent = 'Live'; $('status').className = 'on'; };
+  ws.onopen = () => { $('status').textContent = 'Live'; $('status').className = 'on'; loadSummary(); };
   ws.onclose = () => { $('status').textContent = 'Reconnecting…'; $('status').className = ''; setTimeout(connect, 1000); };
   ws.onmessage = e => {
     const m = JSON.parse(e.data), feed = $('feed');
@@ -140,6 +149,7 @@ function connect() {
       else { clearTimeout(refetch); refetch = setTimeout(() => refresh().catch(() => {}), 200); }
     }
     if (m.type === 'commentary') { const c = document.querySelector(`#b${m.seq} .c`); if (c) c.textContent = m.text; }
+    if (m.type === 'summary') showSummary(m);
     if (m.type === 'chat') addChat(m);
     if (m.type === 'leaderboard') board().catch(() => {});
   };

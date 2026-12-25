@@ -113,3 +113,13 @@ export async function intentOf(question) {
   const out = await llm(`Classify this question about the CURRENT innings as one of ${INTENTS}. If it has any other condition (a player, over, past match, prediction), answer unknown. Reply with the label only. Question: ${JSON.stringify(q)}`);
   return INTENTS.includes(out) ? out : keywordIntent(q);
 }
+
+// A reworded highlight is accepted only if it keeps the same numbers, players and team, and adds no new claim.
+const CLAIMS = /\b(two|three|four|five|six|seven|eight|nine|ten|dozen|half|century|fifty|hundred|double|hat-?trick|won|wins?|lost|victory|record|chase)\b/i;
+const factsIn = t => [...(t.match(/\d+/g) || []), ...SQUADS.flat().filter(n => t.includes(n)), ...(t.match(/lions|tigers/gi) || []).map(x => x.toLowerCase())].sort().join('|');
+export const faithful = (fact, line) => !!line && line.length <= 200 && !CLAIMS.test(line) && factsIn(line) === factsIn(fact);
+export async function wordHighlights(facts) {
+  const out = await llm(`Rewrite each line as one lively cricket summary sentence. Return exactly ${facts.length} lines in the same order, no numbering. Keep every number, full name and team exactly. Add no other facts:\n${facts.join('\n')}`);
+  const lines = (out || '').split('\n').map(l => l.trim()).filter(Boolean);
+  return facts.map((fact, i) => (lines.length === facts.length && faithful(fact, lines[i]) ? lines[i] : fact));
+}

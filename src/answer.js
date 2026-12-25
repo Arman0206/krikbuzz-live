@@ -1,5 +1,5 @@
 import { scorecard, legalIn } from './rules.js';
-const top = (balls, key, value) => {
+export const top = (balls, key, value) => {
   const totals = {};
   for (const b of balls) totals[b[key]] = (totals[b[key]] || 0) + value(b);
   const best = Math.max(0, ...Object.values(totals));

@@ -8,6 +8,7 @@ import { WebSocketServer } from 'ws';
 import * as R from './rules.js';
 import * as AI from './ai.js';
 import { answer } from './answer.js';
+import { highlights } from './summary.js';
 const { DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, PORT = 3000 } = process.env;
 if (!DATABASE_URL || !JWT_SECRET) throw new Error('Set DATABASE_URL and JWT_SECRET');
 const db = new pg.Pool({ connectionString: DATABASE_URL });
@@ -62,6 +63,8 @@ const bowl = () => queued(async () => {
   if (seq % 200 === 0) q('delete from balls where match_id=$1 and seq <= $2', ['demo', seq - KEEP_BALLS]).catch(console.error);
   broadcast('demo', { type: 'ball', ...b, score: R.scorecard(all) });
   if (R.legalIn(all, b.over_no) === 6 || R.inningsOver(all)) await settle(b, all);
+  // Not awaited, like commentary: the summary never delays the feed.
+  if (R.inningsOver(all)) summarise(innings, all).catch(console.error);
   // Not awaited: commentary never delays the live feed.
   // Gemini has a daily free quota, so it is only used while someone is watching.
   const watched = [...wss.clients].some(ws => ws.matchId === 'demo');
@@ -71,6 +74,13 @@ const bowl = () => queued(async () => {
   }).catch(console.error);
   return b;
 });
+async function summarise(innings, balls) {
+  const facts = highlights(balls, innings);
+  const watched = [...wss.clients].some(ws => ws.matchId === 'demo');
+  const lines = watched ? await AI.wordHighlights(facts) : facts;
+  await q("insert into summaries values('demo',$1,$2) on conflict do nothing", [innings, JSON.stringify(lines)]);
+  broadcast('demo', { type: 'summary', innings, highlights: lines });
+}
 async function settle(b, balls) {
   const runs = balls.filter(x => x.over_no === b.over_no).reduce((s, x) => s + x.runs, 0);
   for (const bucket of ['0-5', '6-10', '11+'])
@@ -122,6 +132,7 @@ app.post('/api/matches/:id/predictions', auth(), async (req, res) => {
     return rows.length ? res.status(201).json(rows[0]) : fail(res, 409, 'You already predicted this over');
   });
 });
+app.get('/api/matches/:id/summary', async (req, res) => res.json({ summary: (await q('select innings, highlights from summaries where match_id=$1 order by innings desc limit 1', [req.params.id]))[0] || null }));
 app.get('/api/matches/:id/leaderboard', async (req, res) => res.json({ leaderboard: await q('select u.name, coalesce(sum(p.points),0)::int as points from predictions p join users u on u.id=p.user_id where match_id=$1 group by u.id order by points desc, u.name limit 20', [req.params.id]) }));
 const recent = new Map();
 setInterval(() => { for (const [id, times] of recent) if (!times.some(t => Date.now() - t < 10_000)) recent.delete(id); }, 60_000).unref();

@@ -4,3 +4,4 @@ create table if not exists balls(match_id text references matches, seq int, inni
 create table if not exists predictions(user_id int references users, match_id text references matches, innings int, over_no int, bucket text not null check (bucket in ('0-5','6-10','11+')), points int, primary key(user_id,match_id,innings,over_no));
 create table if not exists chat(id serial primary key, match_id text references matches, user_id int references users, text text not null, created_at timestamptz default now());
 insert into matches values('demo','Lions vs Tigers') on conflict do nothing;
+create table if not exists summaries(match_id text references matches, innings int, highlights jsonb not null, primary key(match_id, innings));
