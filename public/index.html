@@ -72,7 +72,7 @@ ul{list-style:none;margin:0;padding:0} .scroll{max-height:55vh;overflow:auto}
 </section>
 
 <section class="panel" id="p-ask" role="tabpanel" aria-labelledby="t-ask" hidden>
-  <form id="askf"><input name="question" aria-label="Your question" maxlength="200" placeholder="Who is the top scorer?" required autocomplete="off"><button class="btn">Ask the match</button></form>
+  <form id="askf"><input name="question" aria-label="Your question" maxlength="200" placeholder="Who is the top scorer?" required autocomplete="off"><button class="btn">Ask the match</button><button class="btn" type="button" id="mic" aria-label="Ask by voice" hidden>🎤 Speak</button></form>
   <div id="chips"></div><p id="answer" aria-live="polite"></p>
   <p class="sub">Answers come only from this innings' stored data.</p>
 </section>
@@ -163,8 +163,19 @@ on('predf', async d => {
   say(`Prediction saved for over ${match.over + 1}.`);
 });
 on('chatf', async (d, f) => { await api(base + '/chat', d); f.reset(); });
+// Voice Ask: shown only in browsers that support speech recognition.
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (Speech) {
+  const rec = new Speech(), mic = $('mic');
+  rec.lang = 'en-IN';
+  mic.hidden = false;
+  mic.onclick = () => { try { rec.start(); mic.textContent = 'Listening…'; } catch {} };
+  rec.onresult = e => { $('askf').question.value = e.results[0][0].transcript.slice(0, 200); $('askf').requestSubmit(); };
+  rec.onerror = () => { $('answer').textContent = 'Could not hear that. Allow the microphone or type your question.'; };
+  rec.onend = () => { mic.textContent = '🎤 Speak'; };
+}
 on('askf', async d => { $('answer').textContent = 'Thinking…'; try { $('answer').textContent = (await api(base + '/ask', d)).answer; } catch (e) { $('answer').textContent = ''; throw e; } });
-for (const q of ['What is the score?', 'Who is the top scorer?', 'How many sixes?', 'What is the run rate?']) {
+for (const q of ['What is the score?', 'Who is the top scorer?', 'How many sixes?', 'What is the run rate?', 'Who is bowling?', 'What happened in the last over?']) {
   const b = el('button', q, 'chip'); b.type = 'button';
   b.onclick = () => { $('askf').question.value = q; $('askf').requestSubmit(); }; $('chips').append(b);
 }
