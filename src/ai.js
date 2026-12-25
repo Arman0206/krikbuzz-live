@@ -67,11 +67,28 @@ const PLAYER = new RegExp(`\\b(${SQUADS.flat().join(' ').split(' ').join('|')})\
 const clean = q => q.replace(/’/g, "'").trim();
 // The only "last over" questions we can answer: the runs or events of the whole over.
 const LAST_OVER = /^(what happened|how many runs( (were scored|came))?) (in|off|from) the last over\??$/i;
+// Questions about one player that code can compute. The pattern is anchored, so extra conditions are refused.
+const NAME = `(${SQUADS.flat().flatMap(n => [n, ...n.split(' ')]).join('|')})`;
+const TAIL = '( (so far|today|(in )?this innings))?\\??$';
+const PLAYER_QUESTIONS = [
+  ['player_runs', `^how many runs (has |did )?${NAME}( has)?( (scored?|made|make|got))?`],
+  ['player_overs', `^how many overs (has |did )?${NAME}( has)?( (bowled|bowl))?`],
+  ['player_wickets', `^how many wickets (has |did )?${NAME}( has)?( (taken|take|got))?`],
+].map(([intent, start]) => [intent, new RegExp(start + TAIL, 'i')]);
+function playerIntent(q) {
+  for (const [intent, pattern] of PLAYER_QUESTIONS) {
+    const said = q.match(pattern)?.[2].toLowerCase();
+    if (said) return `${intent}:${SQUADS.flat().find(n => n.toLowerCase() === said || n.toLowerCase().split(' ').includes(said))}`;
+  }
+  return null;
+}
 // Questions with a condition we cannot compute (a named player or over, a prediction, another match).
 const isConditional = q => PLAYER.test(q) || /\b(batter|bowler|over)\s*\d/i.test(q) || /\b(will|predict|tomorrow|why|previous|last)\b/i.test(q);
 export function keywordIntent(question) {
   const q = clean(question);
   if (LAST_OVER.test(q)) return 'last_over';
+  const player = playerIntent(q);
+  if (player) return player;
   if (isConditional(q)) return 'unknown';
   if (/top.*scor|most runs/i.test(q)) return 'top_scorer';
   if (/most wickets|top.*(bowler|wicket)/i.test(q)) return 'top_wickets';
@@ -85,6 +102,8 @@ export function keywordIntent(question) {
 export async function intentOf(question) {
   const q = clean(question);
   if (LAST_OVER.test(q)) return 'last_over';
+  const player = playerIntent(q);
+  if (player) return player;
   if (isConditional(q)) return 'unknown'; // never let the model's label override this rule
   const out = await llm(`Classify this question about the CURRENT innings as one of ${INTENTS}. If it has any other condition (a player, over, past match, prediction), answer unknown. Reply with the label only. Question: ${JSON.stringify(q)}`);
   return INTENTS.includes(out) ? out : keywordIntent(q);

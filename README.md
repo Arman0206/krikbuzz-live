@@ -66,7 +66,7 @@ This measures the spread between fans, not full server-to-fan latency. It is a s
 | Bonus | Voice "Ask the match" using the browser's speech recognition. The mic button appears only where it is supported |
 
 ## Ask the match
-It answers: score, run rate, top scorer, most wickets, fours, sixes, wides, wickets fallen, current bowler and the last over. Other questions are refused. Limit: 10 per minute per user.
+It answers: score, run rate, top scorer, most wickets, fours, sixes, wides, wickets fallen, current bowler, the last over, and a named player's runs, overs bowled or wickets. Other questions are refused. Limit: 10 per minute per user.
 
 Player names are invented. Strike changes on odd runs and at the end of each over.
 

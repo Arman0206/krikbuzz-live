@@ -42,3 +42,13 @@ test('new answers are computed from the balls', () => {
   assert.equal(answer('last_over', over), 'Over 1: 12 runs, wickets: 0.');
   assert.equal(answer('current_bowler', over), 'C bowled the latest ball (over 2).');
 });
+
+test('player questions are answered from that player\'s balls only', () => {
+  const balls = [b({ runs: 4, batter: 'Rohan Das', bowler: 'Siddharth Roy' }), b({ runs: 1, legal: false, extra: 'wide', batter: 'Rohan Das', bowler: 'Siddharth Roy' }), b({ runs: 6, batter: 'Dev Malhotra' })];
+  const ask = q => answer(keywordIntent(q), balls);
+  assert.equal(ask('how many runs Rohan Das has scored'), 'Rohan Das, this innings: runs 4, balls faced 1.');
+  assert.equal(ask('How many overs has Siddharth Roy bowled in this innings?'), 'Siddharth Roy, this innings: overs bowled 0.1.');
+  assert.equal(ask('How many wickets has Roy taken?'), 'Siddharth Roy, this innings: wickets 0.');
+  assert.match(ask('How many runs has Arjun Mehta scored?'), /has not faced/);
+  assert.match(ask('How many runs has Rohan Das scored in the powerplay?'), /can't answer/);
+});
