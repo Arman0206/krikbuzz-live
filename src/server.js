@@ -9,6 +9,7 @@ import * as R from './rules.js';
 import * as AI from './ai.js';
 import { answer } from './answer.js';
 import { highlights } from './summary.js';
+import * as C from './cluster.js';
 const { DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, PORT = 3000 } = process.env;
 if (!DATABASE_URL || !JWT_SECRET) throw new Error('Set DATABASE_URL and JWT_SECRET');
 const db = new pg.Pool({ connectionString: DATABASE_URL });
@@ -23,9 +24,14 @@ app.use(express.json({ limit: '10kb' }), express.static('public'));
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
-function broadcast(matchId, msg) {
+function deliver(matchId, msg) {
   for (const ws of wss.clients) if (ws.matchId === matchId) ws.queue ? ws.queue.push(msg) : send(ws, msg);
 }
+await C.onMessage(deliver);
+const broadcast = C.publish;
+const hasViewers = () => [...wss.clients].some(ws => ws.matchId === 'demo');
+const isWatched = async () => hasViewers() || C.watchedElsewhere();
+setInterval(() => { if (hasViewers()) C.markWatched(); }, 2000).unref();
 // Replay is capped to the newest REPLAY_MAX balls after `since`, so a client asking from seq 0 cannot pull the whole table.
 const REPLAY_MAX = Number(process.env.REPLAY_MAX) || 1000;
 const KEEP_BALLS = Number(process.env.KEEP_BALLS) || 20000;
@@ -46,7 +52,7 @@ wss.on('connection', async (ws, req) => {
 });
 // One queue for bowling and predictions, so they never interleave.
 let chain = Promise.resolve();
-const queued = fn => (chain = chain.catch(() => {}).then(fn));
+const queued = fn => (chain = chain.catch(() => {}).then(() => C.withLock(fn)));
 async function current(id) {
   let balls = await inningsBalls(id), innings = balls.at(-1)?.innings || 1;
   if (balls.length && R.inningsOver(balls)) { innings++; balls = []; }
@@ -61,13 +67,13 @@ const bowl = () => queued(async () => {
   const all = [...balls, b];
   // The demo match never ends, so drop old balls now and then to keep the database small.
   if (seq % 200 === 0) q('delete from balls where match_id=$1 and seq <= $2', ['demo', seq - KEEP_BALLS]).catch(console.error);
-  broadcast('demo', { type: 'ball', ...b, score: R.scorecard(all) });
+  await broadcast('demo', { type: 'ball', ...b, score: R.scorecard(all) });
   if (R.legalIn(all, b.over_no) === 6 || R.inningsOver(all)) await settle(b, all);
   // Not awaited, like commentary: the summary never delays the feed.
   if (R.inningsOver(all)) summarise(innings, all).catch(console.error);
   // Not awaited: commentary never delays the live feed.
   // Gemini has a daily free quota, so it is only used while someone is watching.
-  const watched = [...wss.clients].some(ws => ws.matchId === 'demo');
+  const watched = await isWatched();
   (watched ? AI.commentary(b) : Promise.resolve(AI.template(b))).then(async text => {
     await q("update balls set commentary=$1 where match_id='demo' and seq=$2", [text, seq]);
     broadcast('demo', { type: 'commentary', seq, text });
@@ -76,7 +82,7 @@ const bowl = () => queued(async () => {
 });
 async function summarise(innings, balls) {
   const facts = highlights(balls, innings);
-  const watched = [...wss.clients].some(ws => ws.matchId === 'demo');
+  const watched = await isWatched();
   const lines = watched ? await AI.wordHighlights(facts) : facts;
   await q("insert into summaries values('demo',$1,$2) on conflict do nothing", [innings, JSON.stringify(lines)]);
   broadcast('demo', { type: 'summary', innings, highlights: lines });
@@ -89,14 +95,8 @@ async function settle(b, balls) {
 }
 const fail = (res, code, error) => res.status(code).json({ error });
 // Login and signup are slow (bcrypt) and guessable: 20 attempts per 10 minutes per IP.
-const authHits = new Map();
-const authLimit = (req, res, next) => {
-  const now = Date.now(), hits = (authHits.get(req.ip) || []).filter(t => now - t < 600_000);
-  if (hits.length >= 20) return fail(res, 429, 'Too many attempts. Try again in a few minutes.');
-  authHits.set(req.ip, [...hits, now]);
-  next();
-};
-setInterval(() => { for (const [ip, hits] of authHits) if (!hits.some(t => Date.now() - t < 600_000)) authHits.delete(ip); }, 60_000).unref();
+const authLimit = async (req, res, next) =>
+  (await C.limited('auth:' + req.ip, 20, 600_000)) ? fail(res, 429, 'Too many attempts. Try again in a few minutes.') : next();
 const auth = role => (req, res, next) => {
   try { req.user = jwt.verify(req.headers.authorization?.split(' ')[1], JWT_SECRET, { algorithms: ['HS256'] }); }
   catch { return fail(res, 401, 'Log in first'); }
@@ -134,15 +134,11 @@ app.post('/api/matches/:id/predictions', auth(), async (req, res) => {
 });
 app.get('/api/matches/:id/summary', async (req, res) => res.json({ summary: (await q('select innings, highlights from summaries where match_id=$1 order by innings desc limit 1', [req.params.id]))[0] || null }));
 app.get('/api/matches/:id/leaderboard', async (req, res) => res.json({ leaderboard: await q('select u.name, coalesce(sum(p.points),0)::int as points from predictions p join users u on u.id=p.user_id where match_id=$1 group by u.id order by points desc, u.name limit 20', [req.params.id]) }));
-const recent = new Map();
-setInterval(() => { for (const [id, times] of recent) if (!times.some(t => Date.now() - t < 10_000)) recent.delete(id); }, 60_000).unref();
 app.get('/api/matches/:id/chat', async (req, res) => res.json({ messages: (await q('select c.id, u.name, c.text from chat c join users u on u.id=c.user_id where match_id=$1 order by c.id desc limit 30', [req.params.id])).reverse() }));
 app.post('/api/matches/:id/chat', auth(), async (req, res) => {
   const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
   if (!text || text.length > 300) return fail(res, 400, 'Message must be 1-300 characters');
-  const times = (recent.get(req.user.id) || []).filter(t => Date.now() - t < 10_000);
-  if (times.length >= 5) return fail(res, 429, 'Slow down: 5 messages per 10 seconds');
-  recent.set(req.user.id, [...times, Date.now()]);
+  if (await C.limited('chat:' + req.user.id, 5, 10_000)) return fail(res, 429, 'Slow down: 5 messages per 10 seconds');
   if (await AI.isAbusive(text)) return fail(res, 422, 'Message blocked by moderation');
   const [m] = await q('insert into chat(match_id,user_id,text) values($1,$2,$3) returning id,text', [req.params.id, req.user.id, text]);
   const msg = { ...m, name: req.user.name };
@@ -150,12 +146,8 @@ app.post('/api/matches/:id/chat', auth(), async (req, res) => {
   res.status(201).json(msg);
 });
 // Each question can cost an LLM call, so limit them: 10 per minute per user.
-const asked = new Map();
-setInterval(() => { for (const [id, times] of asked) if (!times.some(t => Date.now() - t < 60_000)) asked.delete(id); }, 60_000).unref();
 app.post('/api/matches/:id/ask', auth(), async (req, res) => {
-  const times = (asked.get(req.user.id) || []).filter(t => Date.now() - t < 60_000);
-  if (times.length >= 10) return fail(res, 429, 'Slow down: 10 questions per minute');
-  asked.set(req.user.id, [...times, Date.now()]);
+  if (await C.limited('ask:' + req.user.id, 10, 60_000)) return fail(res, 429, 'Slow down: 10 questions per minute');
   res.json({ answer: answer(await AI.intentOf(String(req.body?.question || '').slice(0, 200)), await inningsBalls(req.params.id)) });
 });
 app.post('/api/matches/:id/simulate', auth('admin'), async (req, res) => req.params.id === 'demo' ? res.json({ ball: await bowl() }) : fail(res, 400, 'Only demo is simulated'));
@@ -164,7 +156,7 @@ server.listen(PORT, () => console.log(`http://localhost:${PORT}`));
 (async function simulate() {
   for (;;) {
     const started = Date.now();
-    await bowl().catch(console.error);
+    if (C.isLeader()) await bowl().catch(console.error); // only one instance drives the match
     await new Promise(r => setTimeout(r, Math.max(0, 2500 - (Date.now() - started))));
   }
 })();

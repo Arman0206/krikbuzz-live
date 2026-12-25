@@ -166,7 +166,7 @@ Passwords are bcrypt-hashed; tokens are HS256 with the algorithm pinned; roles a
 | M5 Fan chat | Done |
 | M6 AI | Done: commentary on every ball while fans are connected; template line when providers are rate-limited or nobody is watching; grounded "Ask the match" |
 | M7 Product quality | Basic: responsive tabs, loading, empty and error states, keyboard support; no screen-reader audit |
-| G1 Redis, 2 instances | Not built |
+| G1 Two instances with Redis | On this branch: set `REDIS_URL`. Pub/sub fan-out, one elected simulator, shared lock and rate limits. Tested with two local instances, not deployed |
 | G2 Innings summary | Done: three highlights computed in code, reworded by the LLM only if numbers and names are unchanged |
 | Bonus | Voice "Ask the match"; installable PWA with an offline scorecard |
 
