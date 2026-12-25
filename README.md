@@ -7,7 +7,7 @@ A real-time cricket match centre built for the phone. A simulated match bowls a 
 ## Highlights
 - **Never miss a ball.** Every delivery is stored with a sequence number before it is broadcast. A fan who loses network reconnects with the last number it saw and receives exactly the missed balls, in order, before live ones.
 - **Measured fan-out.** 500 WebSocket fans connected to the live free-tier deployment; all 500 received every ball in order, and none of 6,000 deliveries arrived more than 1 second after the first fan's copy (see [Load test](#load-test)).
-- **AI that cannot invent statistics.** The model never produces a number: commentary lines are checked against the ball data and replaced by a plain line if they fail, and questions are answered by code from stored balls.
+- **Grounded AI.** Code computes every statistic. Questions are answered from stored balls, and AI-worded commentary and summaries are checked against the facts, with a plain line used if a check fails.
 - **Race-free predictions.** Bowling and prediction requests share one serial queue, so a prediction cannot slip in after an over has started; a database key stops duplicates.
 - **Works when the AI does not.** Gemini, then two Groq models, then a template line. Rate limits pause a provider; nothing waits on the LLM.
 - **Installable, voice-enabled.** A PWA that shows the last saved scorecard offline, and voice questions using the browser's speech recognition.
@@ -16,7 +16,7 @@ A real-time cricket match centre built for the phone. A simulated match bowls a 
 | Area | What it does |
 |---|---|
 | Live scoreboard | Runs, wickets, overs (legal balls only) and run rate, correct to the ball |
-| Ball-by-ball feed | Fans, players, strike rotation (odd runs and end of over), wides and wickets |
+| Ball-by-ball feed | Named players (invented), strike rotation (odd runs and end of over), wides and wickets |
 | Commentary | One line per ball, generated from the ball data only, never blocking the feed |
 | Predictions | Pick the runs bucket (0-5, 6-10, 11+) for the next over; locked when the over starts; 10 points for the right bucket, 3 for the next one; live leaderboard |
 | Fan chat | Real-time, 5 messages per 10 seconds, abuse blocked by word list plus LLM check (HTTP 422) |
@@ -57,7 +57,7 @@ One Node process runs the API, the WebSocket hub and the simulator. See [ARCHITE
 
 **AI guardrails.** Commentary is generated after the ball is saved and is not awaited. `grounded()` rejects lines shorter than 15 characters, any number that is not the ball's runs (player names are removed first), wicket words without a wicket, boundary words under four runs, and mismatched number words. Rejected lines are replaced by a template. Moderation checks a word list first, then the model; if no model answers, the word list alone applies.
 
-**Ask the match.** The model only picks a question type from a fixed list (and never overrides a conditional question). Code then computes the answer from the stored balls. Named-player questions are matched in code against the players in the innings.
+**Ask the match.** The model only picks a question type from a fixed list (and never overrides a conditional question). Code then computes the answer from the stored balls. Named-player questions are matched in code against the two squads and never reach the model.
 
 **Free-tier realities.** The model is called only while someone is watching; a rate-limited provider is paused until its `retry-after`; the demo keeps about 20,000 balls and deletes older ones.
 
@@ -72,7 +72,7 @@ One Node process runs the API, the WebSocket hub and the simulator. See [ARCHITE
 | `GET /api/matches/:id/leaderboard` | none | Top 20 by points |
 | `GET`, `POST /api/matches/:id/chat` | POST needs login | Last 30 messages; send one |
 | `POST /api/matches/:id/ask` | login, 10 per minute | `{ question }` returns `{ answer }` |
-| `GET /api/matches/:id/summary` | none | Highlights of finished innings |
+| `GET /api/matches/:id/summary` | none | Highlights of the latest finished innings |
 | `POST /api/matches/:id/simulate` | admin | Bowl one extra ball on `demo` |
 
 **WebSocket** `/ws?matchId=<id>&since=<seq>` sends JSON messages: `ball` (with an increasing integer `seq`), `commentary`, `chat`, `leaderboard`, `summary`.
@@ -150,7 +150,10 @@ This measures the spread between fans, not full server-to-fan latency, and it is
 Passwords are bcrypt-hashed; tokens are HS256 with the algorithm pinned; roles are checked on the server; every database value is a query parameter; user text is written with `textContent`; login and signup, chat and Ask are rate limited; request bodies are capped at 10 KB; secrets live in environment variables and `.env` is git-ignored.
 
 ## Known limitations and next steps
-- One process: the hub, rate limiters and serial queue live in memory, and the simulator must run on exactly one instance. Next: Redis pub/sub and counters, with a leader for the simulator.
+- The live deployment is one process: hub, rate limiters and queue are in memory. A two-instance Redis version is on the [`g1-redis`](https://github.com/Arman0206/krikbuzz-live/tree/g1-redis) branch.
+- No WebSocket heartbeat; reconnect waits a fixed 1 second.
+- The first over of an innings is practically impossible to predict, as there is no innings break.
+- The summary check covers numbers, names and teams, not every descriptive word.
 - Reconnect replays balls only; commentary and chat sent while offline are not backfilled.
 - Moderation fails open when no model answers; login for an unknown email skips bcrypt, so its timing differs.
 - Players are invented and the simulated match has no target or second-innings chase.
@@ -166,7 +169,7 @@ Passwords are bcrypt-hashed; tokens are HS256 with the algorithm pinned; roles a
 | M5 Fan chat | Done |
 | M6 AI | Done: commentary on every ball while fans are connected; template line when providers are rate-limited or nobody is watching; grounded "Ask the match" |
 | M7 Product quality | Basic: responsive tabs, loading, empty and error states, keyboard support; no screen-reader audit |
-| G1 Redis, 2 instances | Not built |
+| G1 Redis, 2 instances | Built on the `g1-redis` branch and tested with two local instances; not deployed |
 | G2 Innings summary | Done: three highlights computed in code, reworded by the LLM only if numbers and names are unchanged |
 | Bonus | Voice "Ask the match"; installable PWA with an offline scorecard |
 
