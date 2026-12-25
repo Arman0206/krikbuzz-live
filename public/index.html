@@ -3,6 +3,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Krikbuzz Live</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0f1216">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <style>
 :root{--bg:#f5f6f8;--card:#fff;--text:#14171c;--muted:#5d6673;--line:#d9dde3;--accent:#0b7a43;--accent-text:#fff;--bad:#b3261e;color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#181c22;--text:#eef1f4;--muted:#9aa5b1;--line:#2b323b;--accent:#2fbf71;--accent-text:#06210f;--bad:#ff8a80}}
@@ -111,6 +114,19 @@ function draw() {
   $('score').textContent = `${s.runs}/${s.wickets}`;
   $('meta').textContent = `${s.overs} overs · RR ${s.runRate} · innings ${match.innings}`;
   $('predTitle').textContent = `Predict over ${match.over + 1}`;
+  try { localStorage.setItem('scorecard', JSON.stringify({ score: s, innings: match.innings, at: Date.now() })); } catch {}
+}
+// Offline: show the last scorecard this device received, clearly marked as old.
+function showSaved() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('scorecard')); } catch {}
+  $('status').textContent = 'Offline'; $('status').className = '';
+  if (!saved) return say('You are offline and no score is saved yet.');
+  const s = saved.score;
+  $('score').textContent = `${s.runs}/${s.wickets}`;
+  $('meta').textContent = `${s.overs} overs · RR ${s.runRate} · innings ${saved.innings}`;
+  $('feed').replaceChildren(el('li', 'Ball-by-ball updates need a connection.', 'sub'));
+  say(`Offline. Last saved score from ${new Date(saved.at).toLocaleString()}.`);
 }
 async function board() {
   const rows = (await api(base + '/leaderboard')).leaderboard;
@@ -194,7 +210,10 @@ for (const q of ['What is the score?', 'Who is the top scorer?', 'How many sixes
     await refresh(); await board();
     for (const m of (await api(base + '/chat')).messages) addChat(m);
     last = Math.max(0, match.lastSeq - 25); connect();
-  } catch { say('Could not load the match. Check your connection and refresh.'); $('status').textContent = 'Offline'; }
+  } catch { showSaved(); addEventListener('online', () => location.reload(), { once: true }); }
 })();
+addEventListener('offline', () => { $('status').textContent = 'Offline'; $('status').className = ''; say('You are offline. The score shown may be out of date.'); });
+addEventListener('online', () => say());
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 </script>
 </html>
