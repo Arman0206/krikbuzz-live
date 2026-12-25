@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scorecard, pointsFor } from '../src/rules.js';
+import { scorecard, pointsFor, crease } from '../src/rules.js';
 import { answer } from '../src/answer.js';
 import { keywordIntent, grounded, intentOf } from '../src/ai.js';
 const b = o => ({ runs: 0, legal: true, wicket: false, batter: 'A', bowler: 'B', extra: null, ...o });
@@ -25,3 +25,20 @@ test('questions naming a player or over are refused, not answered with a total',
   assert.equal(keywordIntent('How many sixes did Batter 2 hit?'), 'unknown'));
 test('the model cannot turn a conditional question into a total', async () =>
   assert.equal(await intentOf('How many sixes did Batter 2 hit?'), 'unknown'));
+
+test('strike rotates on odd runs and at the end of an over, and a wicket brings the next batter', () => {
+  const ball = (runs, o) => b({ runs, ...o });
+  assert.deepEqual(crease([ball(1)]), { striker: 1, other: 0 });
+  assert.deepEqual(crease([ball(1, { legal: false, extra: 'wide' })]), { striker: 0, other: 1 });
+  assert.deepEqual(crease(Array(6).fill(ball(0))), { striker: 1, other: 0 });
+  assert.equal(crease([ball(0, { wicket: true })]).striker, 2);
+});
+test('new questions are recognised and conditions are refused', () => {
+  for (const [q, i] of [['How many wickets have fallen?', 'wickets'], ['How many wides?', 'wides'], ['Who is bowling now?', 'current_bowler'], ['What happened in the last over?', 'last_over']]) assert.equal(keywordIntent(q), i);
+  for (const q of ['How many sixes did Mehta hit?', 'How many sixes did Rohit hit?', 'How many sixes in the last over?', 'How many wickets has the current bowler taken?']) assert.equal(keywordIntent(q), 'unknown');
+});
+test('new answers are computed from the balls', () => {
+  const over = [...Array(6).fill(b({ runs: 2, over_no: 1 })), b({ runs: 1, over_no: 2, bowler: 'C' })];
+  assert.equal(answer('last_over', over), 'Over 1: 12 runs, wickets: 0.');
+  assert.equal(answer('current_bowler', over), 'C bowled the latest ball (over 2).');
+});

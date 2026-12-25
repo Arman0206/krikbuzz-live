@@ -54,7 +54,7 @@ async function current(id) {
 const bowl = () => queued(async () => {
   const { balls, innings } = await current('demo');
   const [{ seq }] = await q("select coalesce(max(seq),0)+1 as seq from balls where match_id='demo'");
-  const b = { match_id: 'demo', seq, innings, ...R.nextBall(balls), commentary: null };
+  const b = { match_id: 'demo', seq, innings, ...R.nextBall(balls, Math.random, innings), commentary: null };
   const cols = Object.keys(b);
   await q(`insert into balls(${cols}) values(${cols.map((_, i) => '$' + (i + 1))})`, Object.values(b));
   const all = [...balls, b];
@@ -138,7 +138,15 @@ app.post('/api/matches/:id/chat', auth(), async (req, res) => {
   broadcast(req.params.id, { type: 'chat', ...msg });
   res.status(201).json(msg);
 });
-app.post('/api/matches/:id/ask', auth(), async (req, res) => res.json({ answer: answer(await AI.intentOf(String(req.body?.question || '').slice(0, 200)), await inningsBalls(req.params.id)) }));
+// Each question can cost an LLM call, so limit them: 10 per minute per user.
+const asked = new Map();
+setInterval(() => { for (const [id, times] of asked) if (!times.some(t => Date.now() - t < 60_000)) asked.delete(id); }, 60_000).unref();
+app.post('/api/matches/:id/ask', auth(), async (req, res) => {
+  const times = (asked.get(req.user.id) || []).filter(t => Date.now() - t < 60_000);
+  if (times.length >= 10) return fail(res, 429, 'Slow down: 10 questions per minute');
+  asked.set(req.user.id, [...times, Date.now()]);
+  res.json({ answer: answer(await AI.intentOf(String(req.body?.question || '').slice(0, 200)), await inningsBalls(req.params.id)) });
+});
 app.post('/api/matches/:id/simulate', auth('admin'), async (req, res) => req.params.id === 'demo' ? res.json({ ball: await bowl() }) : fail(res, 400, 'Only demo is simulated'));
 server.listen(PORT, () => console.log(`http://localhost:${PORT}`));
 // Fixed-rate loop: waits only the time left in each 2.5 s slot, so slow database calls never pile up bowls.
