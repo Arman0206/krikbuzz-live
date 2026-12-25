@@ -129,7 +129,7 @@ Without any LLM keys the app still works, using template commentary and keyword 
 
 ## Tests
 ```bash
-npm test                                   # unit tests (14)
+npm test                                   # unit tests (15)
 npm run smoke -- <url>                     # contract checks and 50 WebSocket clients
 npm run e2e -- <url>                       # reconnect replay, roles, prediction lock and scoring
 npm run load -- <url> [fans] [seconds]     # many-fan delivery test

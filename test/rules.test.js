@@ -69,3 +69,10 @@ test('a reworded highlight must keep the facts', () => {
   assert.equal(faithful(fact, 'Rohan Das led the way with a fine 46!'), true);
   for (const bad of ['Rohan Das led the way with 64!', 'Dev Malhotra made 46.', 'Rohan Das hit 46 with three sixes.', 'Rohan Das won it with 46.']) assert.equal(faithful(fact, bad), false, bad);
 });
+test('the team total is answered in common phrasings, with conditions still refused', () => {
+  for (const q of ['How many total runs scored in this innings', 'What is the score?', "What's the current score", 'Total runs so far', 'How many runs have been scored?'])
+    assert.equal(keywordIntent(q), 'score', q);
+  for (const q of ['How many runs will they score?', 'How many runs in over 3?'])
+    assert.equal(keywordIntent(q), 'unknown', q);
+});
+

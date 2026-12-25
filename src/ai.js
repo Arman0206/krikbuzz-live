@@ -94,6 +94,8 @@ function playerIntent(question) {
 }
 // Questions with a condition we cannot compute (a named player or over, a prediction, another match).
 const isConditional = q => PLAYER.test(q) || /\b(batter|bowler|over)\s*\d/i.test(q) || /\b(will|predict|tomorrow|why|previous|last)\b/i.test(q);
+// The team total, in the few phrasings people use. Anchored, so any extra condition is still refused.
+const TOTAL = /^((what('s| is) the )?(current |total |team )?(score|total)|(how many|what are the|what is the) (total )?runs( have been| were| are)?( scored| made)?|total runs)( so far)?( in this innings| this innings)?\??$/i;
 export function keywordIntent(question) {
   const q = clean(question);
   if (LAST_OVER.test(q)) return 'last_over';
@@ -107,7 +109,7 @@ export function keywordIntent(question) {
   if (count) return { '4s': 'fours', '6s': 'sixes' }[count[1].toLowerCase()] || count[1].toLowerCase();
   if (/^(who( is|'s) (bowling|the (current )?bowler)|(the )?current bowler)( (right )?now)?\??$/i.test(q)) return 'current_bowler';
   if (/run ?rate/i.test(q)) return 'run_rate';
-  return /^(what('s| is) the )?(current )?score\??$/i.test(q) ? 'score' : 'unknown';
+  return TOTAL.test(q) ? 'score' : 'unknown';
 }
 export async function intentOf(question) {
   const q = clean(question);
