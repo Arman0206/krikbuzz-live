@@ -50,5 +50,11 @@ test('player questions are answered from that player\'s balls only', () => {
   assert.equal(ask('How many overs has Siddharth Roy bowled in this innings?'), 'Siddharth Roy, this innings: overs bowled 0.1.');
   assert.equal(ask('How many wickets has Roy taken?'), 'Siddharth Roy, this innings: wickets 0.');
   assert.match(ask('How many runs has Arjun Mehta scored?'), /has not faced/);
+  assert.equal(keywordIntent('how many runs Tarun Bhatt is scored'), 'player_runs:Tarun Bhat');
   assert.match(ask('How many runs has Rohan Das scored in the powerplay?'), /can't answer/);
+});
+
+test('player questions work in any word order but refuse extra conditions', () => {
+  for (const q of ['how many runs Tarun Bhatt did score', 'how many runs did Tarun Bhat score', 'how many runs Tarun Bhatt is scored', 'how much has Bhat scored so far', "what is Tarun Bhat's score?"]) assert.equal(keywordIntent(q), 'player_runs:Tarun Bhat', q);
+  for (const q of ['how many runs did Bhat score off Roy', 'how many runs did Bhat score in the last over', 'how many runs did Bhat score in over 3', 'will Bhat score runs', 'how many sixes did Bhat score']) assert.equal(keywordIntent(q), 'unknown', q);
 });

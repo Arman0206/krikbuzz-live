@@ -67,20 +67,25 @@ const PLAYER = new RegExp(`\\b(${SQUADS.flat().join(' ').split(' ').join('|')})\
 const clean = q => q.replace(/’/g, "'").trim();
 // The only "last over" questions we can answer: the runs or events of the whole over.
 const LAST_OVER = /^(what happened|how many runs( (were scored|came))?) (in|off|from) the last over\??$/i;
-// Questions about one player that code can compute. The pattern is anchored, so extra conditions are refused.
-const NAME = `(${SQUADS.flat().flatMap(n => [n, ...n.split(' ')]).join('|')})`;
-const TAIL = '( (so far|today|(in )?this innings))?\\??$';
-const PLAYER_QUESTIONS = [
-  ['player_runs', `^how many runs (has |did )?${NAME}( has)?( (scored?|made|make|got))?`],
-  ['player_overs', `^how many overs (has |did )?${NAME}( has)?( (bowled|bowl))?`],
-  ['player_wickets', `^how many wickets (has |did )?${NAME}( has)?( (taken|take|got))?`],
-].map(([intent, start]) => [intent, new RegExp(start + TAIL, 'i')]);
-function playerIntent(q) {
-  for (const [intent, pattern] of PLAYER_QUESTIONS) {
-    const said = q.match(pattern)?.[2].toLowerCase();
-    if (said) return `${intent}:${SQUADS.flat().find(n => n.toLowerCase() === said || n.toLowerCase().split(' ').includes(said))}`;
+// Questions about one player that code can compute. Word order is free, but any word outside this list
+// (powerplay, last, off, over 3 and so on) is treated as a condition and refused.
+const FILLER = new Set('how many much what is are was has have had did does do the by so far today in this innings runs run overs wickets score scored scores made make bowled bowl taken take got s'.split(' '));
+// Speech recognition often doubles or drops a letter (Bhatt for Bhat), so compare names with repeats collapsed.
+const squeeze = w => w.toLowerCase().replace(/(.)\1+/g, '$1');
+const SPELLINGS = new Map(SQUADS.flat().flatMap(n => n.split(' ')).map(p => [squeeze(p), p]));
+function playerIntent(question) {
+  let q = question.replace(/[a-z]+/gi, w => SPELLINGS.get(squeeze(w)) || w).toLowerCase();
+  const found = [];
+  for (const name of SQUADS.flat()) {
+    const pattern = new RegExp(`\\b(${name}|${name.split(' ').join('|')})\\b`, 'i');
+    if (pattern.test(q)) { found.push(name); q = q.replace(pattern, ' '); }
   }
-  return null;
+  const words = q.match(/[a-z0-9]+/g) || [];
+  if (found.length !== 1 || !words.every(w => FILLER.has(w))) return null;
+  const has = list => words.some(w => list.includes(w));
+  if (has(['overs'])) return has(['runs', 'wickets']) ? null : `player_overs:${found[0]}`;
+  if (has(['wickets'])) return has(['runs']) ? null : `player_wickets:${found[0]}`;
+  return has(['runs', 'score', 'scored']) && has(['how', 'what']) ? `player_runs:${found[0]}` : null;
 }
 // Questions with a condition we cannot compute (a named player or over, a prediction, another match).
 const isConditional = q => PLAYER.test(q) || /\b(batter|bowler|over)\s*\d/i.test(q) || /\b(will|predict|tomorrow|why|previous|last)\b/i.test(q);
